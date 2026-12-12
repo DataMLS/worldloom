@@ -1,0 +1,54 @@
+[build-system]
+requires = ["hatchling>=1.21.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "runmere"
+version = "0.1.0"
+description = "Deterministic discrete-event, actor, graph, and live-traffic simulation engine for security and systems evaluation."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [
+    { name = "DataMLS", email = "maintainers@datamls.org" },
+]
+keywords = [
+    "simulation",
+    "discrete-event",
+    "cybersecurity",
+    "reinforcement-learning",
+    "agent-based-modeling",
+    "nhpp",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Security",
+]
+dependencies = [
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+rl = ["gymnasium>=0.29"]
+duckdb = ["duckdb>=1.0"]
+dev = ["pytest>=8.0"]
+
+[project.urls]
+Homepage = "https://github.com/DataMLS/runmere"
+Repository = "https://github.com/DataMLS/runmere"
+Issues = "https://github.com/DataMLS/runmere/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["runmere"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
