@@ -121,6 +121,28 @@ world.run()
 print("Truth events:", len(world.truth_log))
 ```
 
+### 4. Hybrid Markov–LLM Persona with Sev-1 Escalation Fallback
+
+```python
+from worldloom import (
+    Environment, OpenAICompatibleCognitiveHook, Persona, TruthLog,
+    WorkflowStep, default_sev1_escalation_hook,
+)
+
+hook = OpenAICompatibleCognitiveHook(
+    base_url="http://localhost:11434/v1", model="llama3.2",
+    fallback=default_sev1_escalation_hook,
+)
+coworker = Persona(
+    "dana-sre", role="sre", cognitive_hook=hook,
+    inflection_events={"action_blocked", "service_outage"},
+    workflow=[WorkflowStep("browse", "ui.view"), WorkflowStep("checkout", "service_outage", delay_s=2.0)],
+)
+env, truth = Environment(seed=7), TruthLog()
+coworker.run_workflow(env, truth, defer_working_hours=False)
+env.run(until_s=10.0)
+```
+
 ---
 
 ## Architecture

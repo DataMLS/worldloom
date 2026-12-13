@@ -3,7 +3,12 @@ cognitive hooks, and working-hours scheduling."""
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import re
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Sequence
 
@@ -73,6 +78,7 @@ class WorkingHours:
 class ActorState:
     """Persistent state for an :class:`Actor` across workflow steps."""
 
+    actor_id: str | None = None
     session_valid: bool = True
     session_expires_s: float | None = None
     credentials_valid: bool = True
@@ -110,6 +116,161 @@ CognitiveHook = Callable[
     dict[str, Any] | None,
 ]
 
+DEFAULT_COGNITIVE_SYSTEM_PROMPT = (
+    "You are simulating an enterprise employee persona reacting to a workflow "
+    "inflection event. Respond ONLY with a compact JSON object containing an "
+    "'action' field and relevant structured fields (e.g. 'severity', 'summary')."
+)
+
+_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+
+def _strip_markdown_fences(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = _FENCE_RE.sub("", cleaned).strip()
+    return cleaned
+
+
+def default_sev1_escalation_hook(
+    state: ActorState,
+    event_kind: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Deterministic company-persona fallback that files a structured Sev-1
+    outage report when a coworker's workflow hits ``action_blocked`` or
+    ``service_outage``."""
+    reporter = state.actor_id or str(payload.get("actor_id", "unknown"))
+    role = str(payload.get("role", "employee"))
+    step = str(payload.get("step", event_kind))
+    service = payload.get("service") or payload.get("target") or payload.get("endpoint")
+
+    if event_kind in {"action_blocked", "service_outage"}:
+        detail = f" on {service}" if service else ""
+        summary = (
+            f"{reporter} ({role}) hit {event_kind}{detail} during step '{step}'; "
+            "escalating to on-call engineering."
+        )
+        state.attributes["sev1_reported"] = True
+        return {
+            "action": "file_sev1_ticket",
+            "reporter": reporter,
+            "severity": "SEV1",
+            "event_kind": event_kind,
+            "summary": summary,
+        }
+
+    return {
+        "action": "log_and_continue",
+        "reporter": reporter,
+        "severity": "INFO",
+        "event_kind": event_kind,
+        "summary": f"{reporter} ({role}) observed {event_kind} during step '{step}'.",
+    }
+
+
+class OpenAICompatibleCognitiveHook:
+    """Zero-dependency OpenAI-compatible ``/chat/completions`` cognitive hook.
+
+    Uses only Python stdlib (``urllib.request``, ``json``, ``os``) so routine
+    Markov workflow steps stay zero-cost while designated inflection events
+    query any OpenAI-compatible endpoint (OpenAI, vLLM, Ollama, LiteLLM, etc.)
+    with deterministic fallback on network or parse errors.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str | None = None,
+        system_prompt: str = DEFAULT_COGNITIVE_SYSTEM_PROMPT,
+        temperature: float = 0.0,
+        timeout_s: float = 15.0,
+        fallback: Callable[[ActorState, str, dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> None:
+        self.base_url = base_url
+        self.model = model
+        self.api_key = api_key if api_key is not None else os.environ.get("OPENAI_API_KEY")
+        self.system_prompt = system_prompt
+        self.temperature = temperature
+        self.timeout_s = timeout_s
+        self.fallback = fallback
+
+    def _run_fallback(
+        self,
+        state: ActorState,
+        event_kind: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        if self.fallback is not None:
+            result = self.fallback(state, event_kind, payload)
+            if result is not None:
+                return dict(result)
+        return {"action": "escalate_sev1", "fallback": True}
+
+    def __call__(
+        self,
+        state: ActorState,
+        event_kind: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        url = f"{self.base_url.rstrip('/')}/chat/completions"
+        user_content = json.dumps(
+            {
+                "actor_id": state.actor_id or payload.get("actor_id"),
+                "event_kind": event_kind,
+                "step_index": state.step_index,
+                "session_valid": state.session_valid,
+                "credentials_valid": state.credentials_valid,
+                "attributes": state.attributes,
+                "payload": payload,
+            },
+            default=str,
+        )
+        request_body = json.dumps(
+            {
+                "model": self.model,
+                "temperature": self.temperature,
+                "messages": [
+                    {"role": "system", "content": self.system_prompt},
+                    {"role": "user", "content": user_content},
+                ],
+            }
+        ).encode("utf-8")
+
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        req = urllib.request.Request(
+            url,
+            data=request_body,
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                raw = resp.read().decode("utf-8")
+            parsed_resp = json.loads(raw)
+            content = parsed_resp["choices"][0]["message"]["content"]
+            if not isinstance(content, str):
+                raise ValueError("Assistant message content is not a string")
+            decision = json.loads(_strip_markdown_fences(content))
+            if not isinstance(decision, dict):
+                raise ValueError("Cognitive decision JSON must be an object")
+            return decision
+        except (
+            urllib.error.URLError,
+            OSError,
+            TimeoutError,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+            json.JSONDecodeError,
+        ):
+            return self._run_fallback(state, event_kind, payload)
+
 
 @dataclass
 class WorkflowStep:
@@ -145,7 +306,9 @@ class Actor:
         self.role = role
         self.label = label
         self.campaign_id = campaign_id
-        self.state = state if state is not None else ActorState()
+        self.state = state if state is not None else ActorState(actor_id=actor_id)
+        if self.state.actor_id is None:
+            self.state.actor_id = actor_id
         self.working_hours = working_hours
         self.workflow: list[WorkflowStep] = list(workflow)
         self.rng = (

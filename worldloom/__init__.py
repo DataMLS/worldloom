@@ -5,10 +5,12 @@ from .actors import (
     Actor,
     ActorState,
     CognitiveHook,
+    OpenAICompatibleCognitiveHook,
     Persona,
     Scheduler,
     WorkflowStep,
     WorkingHours,
+    default_sev1_escalation_hook,
 )
 from .des import (
     NS_PER_SEC,
@@ -69,6 +71,8 @@ __all__ = [
     "WorkingHours",
     "ActorState",
     "CognitiveHook",
+    "OpenAICompatibleCognitiveHook",
+    "default_sev1_escalation_hook",
     "WorkflowStep",
     "Actor",
     "Persona",

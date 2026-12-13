@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 import pytest
 
 from worldloom.actors import (
     Actor,
     ActorState,
+    OpenAICompatibleCognitiveHook,
     Persona,
     Scheduler,
     WorkflowStep,
     WorkingHours,
+    default_sev1_escalation_hook,
 )
 from worldloom.des import Environment, NHPPProcess
 from worldloom.truth import TruthLog
@@ -174,3 +180,136 @@ def test_hybrid_markov_llm_cognitive_hook_inflection_only() -> None:
     }
     assert len(persona.state.attributes["cognitive_decisions"]) == 2
     assert persona.state.attributes["cognitive_decisions"][0]["event"] == "phishing_received"
+
+
+def test_openai_compatible_cognitive_hook_and_sev1_fallback() -> None:
+    received_requests: list[tuple[str, str | None, dict]] = []
+
+    class _MockChatHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            received_requests.append((self.path, self.headers.get("Authorization"), body))
+            reply = {
+                "id": "chatcmpl-test",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": (
+                                "```json\n"
+                                '{"action": "file_sev1_ticket", "severity": "SEV1", '
+                                '"summary": "Checkout API returning 503"}\n'
+                                "```"
+                            ),
+                        },
+                    }
+                ],
+            }
+            payload = json.dumps(reply).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args) -> None:  # noqa: A002
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _MockChatHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        env = Environment(seed=101)
+        truth = TruthLog()
+        hook = OpenAICompatibleCognitiveHook(
+            base_url=f"http://127.0.0.1:{port}/v1",
+            model="gpt-4o-mini",
+            api_key="test-key",
+            fallback=default_sev1_escalation_hook,
+        )
+        coworker = Persona(
+            actor_id="dana-eng",
+            role="sre",
+            workflow=[
+                WorkflowStep(name="check_dashboard", kind="ui.view", delay_s=0.0),
+                WorkflowStep(
+                    name="hit_outage",
+                    kind="service_outage",
+                    delay_s=2.0,
+                    payload={"service": "checkout-api", "status": 503},
+                ),
+                WorkflowStep(name="check_email", kind="mail.list", delay_s=3.0),
+            ],
+            cognitive_hook=hook,
+            inflection_events={"service_outage", "action_blocked"},
+        )
+        corr_id = coworker.run_workflow(env, truth, defer_working_hours=False)
+        env.run(until_s=20.0)
+
+        # Invoked ONLY on the inflection event, never on routine steps
+        assert len(received_requests) == 1
+        path, auth, req_body = received_requests[0]
+        assert path == "/v1/chat/completions"
+        assert auth == "Bearer test-key"
+        assert req_body["model"] == "gpt-4o-mini"
+
+        events = truth.query(correlation_id=corr_id)
+        assert [e.kind for e in events] == ["ui.view", "service_outage", "mail.list"]
+        assert "cognitive_decision" not in events[0].payload
+        assert "cognitive_decision" not in events[2].payload
+        assert events[1].payload["cognitive_decision"] == {
+            "action": "file_sev1_ticket",
+            "severity": "SEV1",
+            "summary": "Checkout API returning 503",
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+    # Now the endpoint is shut down / unreachable -> verify clean fallback
+    env_fb = Environment(seed=102)
+    truth_fb = TruthLog()
+    unreachable_with_sev1 = OpenAICompatibleCognitiveHook(
+        base_url=f"http://127.0.0.1:{port}/v1",
+        model="gpt-4o-mini",
+        timeout_s=1.0,
+        fallback=default_sev1_escalation_hook,
+    )
+    coworker_fb = Persona(
+        actor_id="evan-ops",
+        role="support",
+        workflow=[
+            WorkflowStep(
+                name="submit_order",
+                kind="action_blocked",
+                delay_s=0.0,
+                payload={"service": "billing-portal"},
+            )
+        ],
+        cognitive_hook=unreachable_with_sev1,
+        inflection_events={"action_blocked", "service_outage"},
+    )
+    corr_fb = coworker_fb.run_workflow(env_fb, truth_fb, defer_working_hours=False)
+    env_fb.run(until_s=5.0)
+    fb_events = truth_fb.query(correlation_id=corr_fb)
+    decision = fb_events[0].payload["cognitive_decision"]
+    assert decision["action"] == "file_sev1_ticket"
+    assert decision["reporter"] == "evan-ops"
+    assert decision["severity"] == "SEV1"
+    assert "billing-portal" in decision["summary"]
+    assert coworker_fb.state.attributes["sev1_reported"] is True
+
+    # Default fallback (when fallback=None) on unreachable endpoint
+    unreachable_default = OpenAICompatibleCognitiveHook(
+        base_url=f"http://127.0.0.1:{port}/v1",
+        model="gpt-4o-mini",
+        timeout_s=1.0,
+    )
+    assert unreachable_default(
+        ActorState(actor_id="frank"), "service_outage", {"service": "auth"}
+    ) == {"action": "escalate_sev1", "fallback": True}
