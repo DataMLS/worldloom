@@ -43,7 +43,7 @@ from .observers import (
 from .spec import WorldSpec, load_world_dict, load_world_yaml
 from .truth import Cause, TruthEvent, TruthLog
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "__version__",
