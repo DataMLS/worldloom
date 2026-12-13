@@ -1,11 +1,11 @@
-"""Stateful actors, personas, causal multi-step workflows, and working-hours
-scheduling (Mesa + Runmere primitives)."""
+"""Stateful actors, personas, causal multi-step workflows, hybrid Markov-LLM
+cognitive hooks, and working-hours scheduling."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 from .des import Environment, NHPPProcess, SeededRNG
 from .truth import Cause, TruthEvent, TruthLog
@@ -105,6 +105,10 @@ StepAction = Callable[
     dict[str, Any] | None,
 ]
 DelayFn = Callable[[SeededRNG, ActorState], float]
+CognitiveHook = Callable[
+    [ActorState, str, dict[str, Any]],
+    dict[str, Any] | None,
+]
 
 
 @dataclass
@@ -134,6 +138,8 @@ class Actor:
         working_hours: WorkingHours | None = None,
         workflow: Sequence[WorkflowStep] = (),
         rng: SeededRNG | None = None,
+        cognitive_hook: CognitiveHook | None = None,
+        inflection_events: Iterable[str] | None = None,
     ) -> None:
         self.actor_id = actor_id
         self.role = role
@@ -146,6 +152,10 @@ class Actor:
             rng
             if rng is not None
             else SeededRNG.derive(f"actor:{actor_id}", 0)
+        )
+        self.cognitive_hook: CognitiveHook | None = cognitive_hook
+        self.inflection_events: set[str] = (
+            set(inflection_events) if inflection_events is not None else set()
         )
         self._workflow_runs: int = 0
 
@@ -221,6 +231,34 @@ class Actor:
                 if extra is not None:
                     payload.update(extra)
 
+            # Hybrid Markov-LLM inflection hook: routine steps run deterministically
+            # at zero LLM cost; designated inflection events invoke cognitive_hook.
+            if self.cognitive_hook is not None and self.inflection_events:
+                matched_event: str | None = None
+                if step.kind in self.inflection_events:
+                    matched_event = step.kind
+                elif step.name in self.inflection_events:
+                    matched_event = step.name
+                if matched_event is not None:
+                    decision = self.cognitive_hook(
+                        self.state, matched_event, dict(payload)
+                    )
+                    if decision is not None:
+                        decision_copy = dict(decision)
+                        payload["cognitive_decision"] = decision_copy
+                        self.state.attributes["last_cognitive_decision"] = decision_copy
+                        history = self.state.attributes.setdefault(
+                            "cognitive_decisions", []
+                        )
+                        history.append(
+                            {
+                                "event": matched_event,
+                                "step": step.name,
+                                "ts_ns": env.now_ns,
+                                "decision": decision_copy,
+                            }
+                        )
+
             emitted: TruthEvent | None = None
             if truth_log is not None:
                 emitted = truth_log.emit(
@@ -246,7 +284,7 @@ class Actor:
         return corr_id
 
 
-# Alias for Mesa / Runmere naming symmetry
+# Alias for Mesa / WorldLoom naming symmetry
 Persona = Actor
 
 

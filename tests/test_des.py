@@ -1,10 +1,10 @@
-"""Tests for runmere.des (SeededRNG, SimClock, Environment, Resource, NHPPProcess)."""
+"""Tests for worldloom.des (SeededRNG, SimClock, Environment, Resource, NHPPProcess)."""
 
 from __future__ import annotations
 
 import pytest
 
-from runmere.des import (
+from worldloom.des import (
     CronSpike,
     Environment,
     NHPPProcess,

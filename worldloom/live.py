@@ -206,7 +206,7 @@ class LiveTrafficRunner:
             t = threading.Thread(
                 target=self._worker_loop,
                 args=(spec, deadline),
-                name=f"runmere-live-{spec.actor_id}",
+                name=f"worldloom-live-{spec.actor_id}",
                 daemon=True,
             )
             self._threads.append(t)

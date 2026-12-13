@@ -1,6 +1,6 @@
 """Deterministic discrete-event simulation primitives.
 
-Combines SimPy-style capacity resources and event scheduling with Runmere's
+Combines SimPy-style capacity resources and event scheduling with WorldLoom's
 cryptographically keyed substreams, counterfactual forking, and non-homogeneous
 Poisson processes (Lewis-Shedler thinning with diurnal curves, cron spikes, and
 Hawkes-style self-exciting bursts).

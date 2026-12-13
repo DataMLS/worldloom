@@ -1,7 +1,15 @@
-"""Runmere: Deterministic discrete-event, actor, graph, and live-traffic
+"""WorldLoom: Deterministic discrete-event, actor, graph, and live-traffic
 simulation engine."""
 
-from .actors import Actor, ActorState, Persona, Scheduler, WorkflowStep, WorkingHours
+from .actors import (
+    Actor,
+    ActorState,
+    CognitiveHook,
+    Persona,
+    Scheduler,
+    WorkflowStep,
+    WorkingHours,
+)
 from .des import (
     NS_PER_SEC,
     CronSpike,
@@ -60,6 +68,7 @@ __all__ = [
     # Actors
     "WorkingHours",
     "ActorState",
+    "CognitiveHook",
     "WorkflowStep",
     "Actor",
     "Persona",

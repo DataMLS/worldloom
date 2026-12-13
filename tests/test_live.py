@@ -1,4 +1,4 @@
-"""Tests for runmere.live (LiveTrafficRunner against a local HTTP server)."""
+"""Tests for worldloom.live (LiveTrafficRunner against a local HTTP server)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from runmere.live import HttpStep, LiveActorSpec, LiveTrafficRunner
+from worldloom.live import HttpStep, LiveActorSpec, LiveTrafficRunner
 
 
 class _FlakyState:

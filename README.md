@@ -1,27 +1,27 @@
-# Runmere
+# WorldLoom
 
 **Deterministic discrete-event, actor, graph, and live-traffic simulation engine in pure Python.**
 
-Runmere unifies proven primitives from top simulation engines into one lightweight, zero-bloat package (`pyyaml` is the only runtime dependency):
+WorldLoom unifies proven primitives from top simulation engines into one lightweight, zero-bloat package (`pyyaml` is the only runtime dependency):
 
-- **Deterministic DES (`runmere.des`)**: SHA-256 keyed independent RNG substreams (`SeededRNG.derive`), nanosecond `SimClock`, `(ts_ns, seq_id)` min-heap `Environment` with `snapshot()` and counterfactual `fork()`, SimPy-style capacity `Resource` with FIFO queues & utilization metrics, and Lewis-Shedler `NHPPProcess` (diurnal curves, cron spikes, Hawkes bursts).
-- **Immutable Ground Truth & Telemetry Observers (`runmere.truth`, `runmere.observers`)**: Append-only `TruthLog` with causal attribution (`Cause`), deterministic SHA-256 digest, and passive `Observer`s featuring scope filtering, log-normal ingestion latency jitter, packet/log drops, and adversarial deception hooks that **never** mutate ground truth. Includes `TableObserver`, `SIEMObserver` (Zeek / CloudTrail / Wazuh), and `MetricCollector`.
-- **Stateful Actors & Working-Hours Scheduling (`runmere.actors`)**: `Actor` / `Persona` with persistent `ActorState` (session/credential validity), multi-step causal workflows, and `Scheduler` with working-hours deferral.
-- **Network Graph & Gymnasium-Compatible RL (`runmere.graph`, `runmere.gym`)**: `NetworkGraph` (hosts, subnets, services, credentials, lateral movement, isolation/restore/patch) and `WorldEnv` with `reset(seed)`, `step(action)`, and `fork()` — zero hard dependency on `gymnasium`.
-- **Live HTTP Traffic Driver (`runmere.live`)**: `LiveTrafficRunner` executes simulated actor HTTP workflows against real local or Docker services, emitting `LiveAvailabilityReport` (`uptime_ratio`, `outage_windows`, `max_consecutive_failures`, `p50_ms`, `p95_ms`).
-- **Declarative YAML Worlds (`runmere.spec`)**: `load_world_yaml()` hydrates clock, NHPP profiles, network topology, observers, and actors from a single YAML file.
+- **Deterministic DES (`worldloom.des`)**: SHA-256 keyed independent RNG substreams (`SeededRNG.derive`), nanosecond `SimClock`, `(ts_ns, seq_id)` min-heap `Environment` with `snapshot()` and counterfactual `fork()`, SimPy-style capacity `Resource` with FIFO queues & utilization metrics, and Lewis-Shedler `NHPPProcess` (diurnal curves, cron spikes, Hawkes bursts).
+- **Immutable Ground Truth & Telemetry Observers (`worldloom.truth`, `worldloom.observers`)**: Append-only `TruthLog` with causal attribution (`Cause`), deterministic SHA-256 digest, and passive `Observer`s featuring scope filtering, log-normal ingestion latency jitter, packet/log drops, and adversarial deception hooks that **never** mutate ground truth. Includes `TableObserver`, `SIEMObserver` (Zeek / CloudTrail / Wazuh), and `MetricCollector`.
+- **Stateful Actors, Hybrid Markov–LLM Personas & Working-Hours Scheduling (`worldloom.actors`)**: `Actor` / `Persona` with persistent `ActorState` (session/credential validity), multi-step causal workflows, optional `cognitive_hook` + `inflection_events` (so routine steps run deterministically at zero LLM cost while designated inflection points invoke an LLM/policy hook), and `Scheduler` with working-hours deferral.
+- **Network Graph & Gymnasium-Compatible RL (`worldloom.graph`, `worldloom.gym`)**: `NetworkGraph` (hosts, subnets, services, credentials, lateral movement, isolation/restore/patch) and `WorldEnv` with `reset(seed)`, `step(action)`, and `fork()` — zero hard dependency on `gymnasium`.
+- **Live HTTP Traffic Driver (`worldloom.live`)**: `LiveTrafficRunner` executes simulated actor HTTP workflows against real local or Docker services, emitting `LiveAvailabilityReport` (`uptime_ratio`, `outage_windows`, `max_consecutive_failures`, `p50_ms`, `p95_ms`).
+- **Declarative YAML Worlds (`worldloom.spec`)**: `load_world_yaml()` hydrates clock, NHPP profiles, network topology, observers, and actors from a single YAML file.
 
 ---
 
 ## Installation
 
 ```bash
-pip install runmere
+pip install worldloom
 
 # Optional extras
-pip install "runmere[rl]"      # gymnasium
-pip install "runmere[duckdb]"  # duckdb
-pip install "runmere[dev]"     # pytest
+pip install "worldloom[rl]"      # gymnasium
+pip install "worldloom[duckdb]"  # duckdb
+pip install "worldloom[dev]"     # pytest
 ```
 
 ---
@@ -31,7 +31,7 @@ pip install "runmere[dev]"     # pytest
 ### 1. Deterministic DES, Counterfactual Forking & Truth/Observer Isolation
 
 ```python
-from runmere import (
+from worldloom import (
     Cause,
     Environment,
     SIEMObserver,
@@ -75,7 +75,7 @@ assert env.now_s == 5.0 and branch.now_s == 10.0
 ### 2. Network Graph + RL `WorldEnv`
 
 ```python
-from runmere import Action, HostNode, NetworkGraph, Service, WorldEnv
+from worldloom import Action, HostNode, NetworkGraph, Service, WorldEnv
 
 g = NetworkGraph()
 g.add_host(HostNode("web-1", subnet="dmz", compromised=True, services={"http": Service("http", 80)}))
@@ -92,7 +92,7 @@ obs, reward, terminated, truncated, info = env.step(
 ### 3. Declarative YAML World
 
 ```python
-from runmere import load_world_yaml
+from worldloom import load_world_yaml
 
 world = load_world_yaml("""
 clock:
@@ -128,34 +128,34 @@ print("Truth events:", len(world.truth_log))
 ```
                      ┌────────────────────────┐
                      │    YAML World Spec     │
-                     │   (runmere.spec)       │
+                     │   (worldloom.spec)     │
                      └───────────┬────────────┘
                                  ▼
 ┌───────────────────┐   ┌─────────────────┐   ┌────────────────────┐
 │  Actors/Personas  │──▶│ DES Environment │◀──│ NetworkGraph / RL  │
-│ (runmere.actors)  │   │  (runmere.des)  │   │ (graph.py, gym.py) │
+│(worldloom.actors) │   │ (worldloom.des) │   │ (graph.py, gym.py) │
 └─────────┬─────────┘   └────────┬────────┘   └─────────┬──────────┘
           │                      │                      │
           └──────────────────────▼──────────────────────┘
                      ┌────────────────────────┐
                      │  Immutable TruthLog    │  (SHA-256 digest,
-                     │    (runmere.truth)     │   causal chains)
+                     │   (worldloom.truth)    │   causal chains)
                      └───────────┬────────────┘
                                  │ passive subscribe (read-only)
                                  ▼
                      ┌────────────────────────┐
                      │   Telemetry Observers  │  (scope, latency,
-                     │  (runmere.observers)   │   drops, deception)
+                     │ (worldloom.observers)  │   drops, deception)
                      └────────────────────────┘
 
-Standalone live driver:  runmere.live.LiveTrafficRunner ──▶ Real HTTP Services
+Standalone live driver:  worldloom.live.LiveTrafficRunner ──▶ Real HTTP Services
 ```
 
 ---
 
 ## Comparison with Other Simulation Engines
 
-| Capability | **Runmere** | SimPy | Mesa | CybORG | CyberBattleSim | YAWNING-TITAN | LARIAT |
+| Capability | **WorldLoom** | SimPy | Mesa | CybORG | CyberBattleSim | YAWNING-TITAN | LARIAT |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | Deterministic DES + `Resource` queues | Yes | Yes | No | Partial | No | No | No |
 | SHA-256 independent RNG substreams | Yes | No | No | No | No | No | No |
@@ -168,6 +168,12 @@ Standalone live driver:  runmere.live.LiveTrafficRunner ──▶ Real HTTP Serv
 | Live HTTP traffic & outage reporting | Yes | No | No | No | No | No | Yes |
 | Declarative YAML world specs | Yes | No | No | Yes | No | Yes | Partial |
 | Minimal runtime deps (`pyyaml` only) | Yes | Yes | No | No | No | No | No |
+
+---
+
+## Acknowledgments
+
+WorldLoom's Truth/Observer architecture and simulation primitives are inspired by Finic's Runmere, SimPy, Mesa, CybORG, CyberBattleSim, YAWNING-TITAN, and LARIAT.
 
 ---
 

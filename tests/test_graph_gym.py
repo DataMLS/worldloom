@@ -1,12 +1,12 @@
-"""Tests for runmere.graph and runmere.gym."""
+"""Tests for worldloom.graph and worldloom.gym."""
 
 from __future__ import annotations
 
 import pytest
 
-from runmere.des import SeededRNG
-from runmere.graph import Credential, HostNode, NetworkGraph, Service
-from runmere.gym import Action, WorldEnv
+from worldloom.des import SeededRNG
+from worldloom.graph import Credential, HostNode, NetworkGraph, Service
+from worldloom.gym import Action, WorldEnv
 
 
 def _sample_graph() -> NetworkGraph:

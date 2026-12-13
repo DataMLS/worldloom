@@ -1,11 +1,11 @@
-"""Tests for runmere.spec (YAML world loader)."""
+"""Tests for worldloom.spec (YAML world loader)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from runmere.observers import MetricCollector, SIEMObserver, TableObserver
-from runmere.spec import load_world_yaml
+from worldloom.observers import MetricCollector, SIEMObserver, TableObserver
+from worldloom.spec import load_world_yaml
 
 SAMPLE_WORLD_YAML = """
 clock:

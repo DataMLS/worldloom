@@ -1,7 +1,7 @@
 """Telemetry observers with scope filtering, log-normal latency jitter, drops,
 and adversarial deception hooks.
 
-Observers consume :class:`~runmere.truth.TruthEvent` instances passively and
+Observers consume :class:`~worldloom.truth.TruthEvent` instances passively and
 never mutate ground truth.
 """
 
@@ -227,7 +227,7 @@ class SIEMObserver(Observer):
             return {
                 "eventVersion": "1.09",
                 "eventTime": _iso_utc(event.ts_ns),
-                "eventSource": p.get("service", "runmere.amazonaws.com"),
+                "eventSource": p.get("service", "worldloom.amazonaws.com"),
                 "eventName": p.get("action", event.kind),
                 "sourceIPAddress": p.get("src_ip", p.get("source", "127.0.0.1")),
                 "userIdentity": {

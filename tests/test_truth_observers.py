@@ -1,4 +1,4 @@
-"""Tests for runmere.truth and runmere.observers."""
+"""Tests for worldloom.truth and worldloom.observers."""
 
 from __future__ import annotations
 
@@ -6,14 +6,14 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from runmere.des import SeededRNG
-from runmere.observers import (
+from worldloom.des import SeededRNG
+from worldloom.observers import (
     MetricCollector,
     Observer,
     SIEMObserver,
     TableObserver,
 )
-from runmere.truth import Cause, TruthLog
+from worldloom.truth import Cause, TruthLog
 
 
 def test_truth_event_immutability_and_digest() -> None:

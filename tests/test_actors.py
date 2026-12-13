@@ -1,18 +1,19 @@
-"""Tests for runmere.actors (WorkingHours, ActorState, Actor, Scheduler)."""
+"""Tests for worldloom.actors (WorkingHours, ActorState, Actor, Scheduler)."""
 
 from __future__ import annotations
 
 import pytest
 
-from runmere.actors import (
+from worldloom.actors import (
     Actor,
     ActorState,
+    Persona,
     Scheduler,
     WorkflowStep,
     WorkingHours,
 )
-from runmere.des import Environment, NHPPProcess
-from runmere.truth import TruthLog
+from worldloom.des import Environment, NHPPProcess
+from worldloom.truth import TruthLog
 
 
 def test_working_hours_active_and_rollover() -> None:
@@ -99,3 +100,77 @@ def test_scheduler_with_nhpp_process() -> None:
     env.run(until_s=100.0)
     assert count > 20
     assert len(truth) == count
+
+
+def test_hybrid_markov_llm_cognitive_hook_inflection_only() -> None:
+    env = Environment(seed=99)
+    truth = TruthLog()
+    hook_calls: list[tuple[str, dict]] = []
+
+    def cognitive_hook(state: ActorState, event_kind: str, payload: dict) -> dict:
+        hook_calls.append((event_kind, payload))
+        if event_kind == "phishing_received":
+            state.attributes["alert_level"] = "high"
+            return {"action": "report_phishing", "confidence": 0.94}
+        return {"action": "retry_later", "confidence": 0.65}
+
+    persona = Persona(
+        actor_id="carol",
+        role="finance",
+        label="benign",
+        workflow=[
+            WorkflowStep(name="check_mail", kind="mail.list", delay_s=0.0),
+            WorkflowStep(
+                name="open_suspicious",
+                kind="phishing_received",
+                delay_s=2.0,
+                payload={"sender": "billing@evil.example"},
+            ),
+            WorkflowStep(name="read_report", kind="doc.view", delay_s=3.0),
+            WorkflowStep(
+                name="blocked_checkout",
+                kind="waf_blocked_user",
+                delay_s=4.0,
+                payload={"rule_id": "WAF-403"},
+            ),
+        ],
+        cognitive_hook=cognitive_hook,
+        inflection_events={"phishing_received", "waf_blocked_user"},
+    )
+
+    corr_id = persona.run_workflow(env, truth, defer_working_hours=False)
+    env.run(until_s=30.0)
+
+    # Routine steps ('mail.list', 'doc.view') never invoked cognitive_hook
+    assert [ev for ev, _ in hook_calls] == ["phishing_received", "waf_blocked_user"]
+
+    events = truth.query(correlation_id=corr_id)
+    assert [e.kind for e in events] == [
+        "mail.list",
+        "phishing_received",
+        "doc.view",
+        "waf_blocked_user",
+    ]
+
+    # Routine events have no cognitive_decision
+    assert "cognitive_decision" not in events[0].payload
+    assert "cognitive_decision" not in events[2].payload
+
+    # Inflection events record the cognitive_hook decision in TruthLog
+    assert events[1].payload["cognitive_decision"] == {
+        "action": "report_phishing",
+        "confidence": 0.94,
+    }
+    assert events[3].payload["cognitive_decision"] == {
+        "action": "retry_later",
+        "confidence": 0.65,
+    }
+
+    # Actor state records both in-place hook mutations and decision history
+    assert persona.state.attributes["alert_level"] == "high"
+    assert persona.state.attributes["last_cognitive_decision"] == {
+        "action": "retry_later",
+        "confidence": 0.65,
+    }
+    assert len(persona.state.attributes["cognitive_decisions"]) == 2
+    assert persona.state.attributes["cognitive_decisions"][0]["event"] == "phishing_received"

@@ -3,7 +3,7 @@ requires = ["hatchling>=1.21.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "runmere"
+name = "worldloom"
 version = "0.1.0"
 description = "Deterministic discrete-event, actor, graph, and live-traffic simulation engine for security and systems evaluation."
 readme = "README.md"
@@ -42,12 +42,12 @@ duckdb = ["duckdb>=1.0"]
 dev = ["pytest>=8.0"]
 
 [project.urls]
-Homepage = "https://github.com/DataMLS/runmere"
-Repository = "https://github.com/DataMLS/runmere"
-Issues = "https://github.com/DataMLS/runmere/issues"
+Homepage = "https://github.com/DataMLS/worldloom"
+Repository = "https://github.com/DataMLS/worldloom"
+Issues = "https://github.com/DataMLS/worldloom/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["runmere"]
+packages = ["worldloom"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

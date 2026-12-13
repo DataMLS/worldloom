@@ -1,4 +1,4 @@
-"""Gymnasium-compatible RL environment over Runmere's DES, NetworkGraph, and
+"""Gymnasium-compatible RL environment over WorldLoom's DES, NetworkGraph, and
 TruthLog — without requiring ``gymnasium`` as a hard dependency."""
 
 from __future__ import annotations
